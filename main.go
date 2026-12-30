@@ -40,6 +40,7 @@ const (
 	Jumping
 	Crouching
 	Dashing
+	Attacking
 )
 
 type Animation struct {
@@ -51,7 +52,7 @@ type Animation struct {
 var runnerImage *ebiten.Image
 
 type Game struct {
-	animations    [5]Animation
+	animations    [6]Animation
 	state         State   //player state
 	x, y          float64 // player pos
 	vy            float64 // vertical speed -1 is up
@@ -59,6 +60,7 @@ type Game struct {
 	tick          int
 	dashTimer     int
 	airDashedUsed bool
+	attack        Attack // zero value means not attacking
 }
 
 func (g *Game) Update() error {
@@ -95,6 +97,11 @@ func (g *Game) Update() error {
 		}
 	}
 
+	attacking, step := g.attack.Update(onGround && !crouching, dashing, g.facingLeft)
+	if attacking {
+		vx = step
+	}
+
 	if vx != 0 {
 		g.facingLeft = vx < 0 // remember the direction
 	}
@@ -102,7 +109,8 @@ func (g *Game) Update() error {
 	jump := inpututil.IsKeyJustPressed(ebiten.KeySpace) ||
 		inpututil.IsKeyJustPressed(ebiten.KeyArrowUp) ||
 		inpututil.IsKeyJustPressed(ebiten.KeyW)
-	if jump && onGround && !crouching && !dashing { // no jumping mid-dash
+
+	if jump && onGround && !crouching && !dashing && !attacking { // no jumping mid-dash
 		g.vy = -jumpSpeed // upward
 	}
 
@@ -122,6 +130,8 @@ func (g *Game) Update() error {
 	switch {
 	case dashing:
 		newState = Dashing
+	case attacking:
+		newState = Attacking
 	case g.y < groundY:
 		newState = Jumping
 	case crouching:
@@ -145,6 +155,11 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	//floor
 	floor := image.Rect(0, int(groundY)+15, screenWidth, screenHeight)
 	screen.SubImage(floor).(*ebiten.Image).Fill(color.RGBA{80, 110, 70, 255})
+
+	if g.state == Attacking {
+		g.attack.Draw(screen, g.x, g.y, g.facingLeft)
+		return
+	}
 
 	anim := g.animations[g.state]
 	i := g.tick / anim.ticks
@@ -196,6 +211,7 @@ func main() {
 
 	ebiten.SetWindowSize(screenWidth*4, screenHeight*4)
 	ebiten.SetWindowTitle("Rouglike")
+	loadCombat()
 	if err := ebiten.RunGame(g); err != nil {
 		log.Fatal(err)
 	}
